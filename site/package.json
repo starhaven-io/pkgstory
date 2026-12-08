@@ -18,14 +18,14 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.4.8",
-    "@astrojs/rss": "^4.0.19",
-    "astro": "^7.4.12"
+    "@astrojs/cloudflare": "^14.4.10",
+    "@astrojs/rss": "^4.0.20",
+    "astro": "^7.4.14"
   },
   "devDependencies": {
     "prettier": "^3.10.1",
     "prettier-plugin-astro": "^1.1.2",
-    "wrangler": "4.164.0"
+    "wrangler": "4.170.0"
   },
   "allowScripts": {
     "esbuild": false,
