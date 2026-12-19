@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import workerConfig from "../site/cloudflare.config.ts";
 import { catalogJson, home, sitemapXml } from "../site/src/lib/cache.ts";
 import {
   bottleHistory,
@@ -458,19 +459,30 @@ describe("package RSS", () => {
 });
 
 describe("site Worker bindings", () => {
-  it("declares the D1 and KV bindings consumed by the runtime helpers", async () => {
-    const config = await readFile(new URL("../site/wrangler.jsonc", import.meta.url), "utf8");
+  it("declares the D1 and KV bindings consumed by the runtime helpers", () => {
+    expect(workerConfig.worker.env.DB.type).toBe("d1");
+    expect(workerConfig.worker.env.CACHE.type).toBe("kv");
+  });
 
-    expect(config).toMatch(/"binding":\s*"DB"/);
-    expect(config).toMatch(/"binding":\s*"CACHE"/);
+  it("points the crawler's Wrangler calls at the Worker's D1 database and KV namespace", async () => {
+    const wrangler = await readFile(new URL("../site/wrangler.jsonc", import.meta.url), "utf8");
+    const ids = (key: string) =>
+      [...wrangler.matchAll(new RegExp(`"${key}":\\s*"([^"]+)"`, "g"))].map((match) => match[1]);
+
+    expect(ids("database_id")).toEqual([workerConfig.worker.env.DB.id]);
+    expect(ids("id")).toEqual([workerConfig.worker.env.CACHE.id]);
+  });
+
+  it("is reachable only through its out-of-band custom domain", () => {
+    expect(workerConfig.worker.workersDev).toBe(false);
+    expect(workerConfig.worker.previewUrls).toBe(false);
+    expect(Object.hasOwn(workerConfig.worker, "domains")).toBe(false);
   });
 });
 
 describe("edge cache contract", () => {
-  it("enables the Workers Cache that applies each route's s-maxage", async () => {
-    const config = await readFile(new URL("../site/wrangler.jsonc", import.meta.url), "utf8");
-
-    expect(config).toMatch(/"cache":\s*\{\s*"enabled":\s*true/);
+  it("enables the Workers Cache that applies each route's s-maxage", () => {
+    expect(workerConfig.worker.cache).toEqual({ enabled: true });
   });
 
   it("never lets the edge cache a health probe", async () => {

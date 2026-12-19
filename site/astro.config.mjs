@@ -5,6 +5,9 @@ import { defineConfig } from 'astro/config';
 // https://astro.build/config
 export default defineConfig({
   site: 'https://pkgstory.dev',
+  // No sessions: without this the adapter adds a SESSION KV binding that a
+  // --no-provision deploy cannot create.
+  session: false,
   // Never inline bundled scripts into the HTML: script-src carries no
   // 'unsafe-inline', so an inlined script (anything under the default 4 KB
   // limit) would be CSP-blocked. External /_astro/*.js is also cached immutable.
@@ -12,7 +15,5 @@ export default defineConfig({
   adapter: cloudflare({
     prerenderEnvironment: 'node',
     imageService: 'passthrough',
-    // Expose the D1 binding to `astro dev` (and SSR) so on-demand pages can query it.
-    platformProxy: { enabled: true },
   }),
 });
