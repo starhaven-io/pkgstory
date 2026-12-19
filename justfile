@@ -61,14 +61,14 @@ audit:
 site-build:
     cd site && npm run build
 
-# Seed the local Wrangler D1/KV site state from a SQLite crawl database
+# Seed the local D1/KV site state that `astro dev` reads from a SQLite crawl database
 site-seed-local db="pkgstory.db": site-install
     #!/usr/bin/env bash
     set -euo pipefail
     sql="$(mktemp "${TMPDIR:-/tmp}/pkgstory-d1.XXXXXX.sql")"
     trap 'rm -f "$sql"' EXIT
     node src/cli.ts export --db "{{db}}" > "$sql"
-    (cd site && WRANGLER_SEND_METRICS=false WRANGLER_WRITE_LOGS=false ./node_modules/.bin/wrangler d1 execute pkgstory --local --file "$sql" >/dev/null)
+    (cd site && WRANGLER_SEND_METRICS=false WRANGLER_WRITE_LOGS=false ./node_modules/.bin/wrangler d1 execute pkgstory --local --persist-to=.cloudflare/state --file "$sql" >/dev/null)
     node src/cli.ts cache --d1 local
 
 # Reseed the deployed D1/KV site state from a full-crawl database
@@ -193,7 +193,7 @@ check:
         skip links lychee lychee
     fi
     echo "--- site-deploy-dry ---"
-    (cd site && WRANGLER_SEND_METRICS=false npm run deploy:dry) || failed=1
+    (cd site && CF_SEND_TELEMETRY=false npm run deploy:dry) || failed=1
     echo "--- trigger-typecheck ---"
     (cd trigger && npm run typecheck) || failed=1
     echo "--- trigger-deploy-dry ---"

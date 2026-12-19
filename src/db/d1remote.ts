@@ -5,14 +5,20 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Read/write the D1 database by shelling `wrangler d1 execute`. The same code drives
-// `--local` (the dev D1 under site/.wrangler) and `--remote` (the deployed D1 in CI),
-// so the incremental crawl is verifiable locally and unchanged in production.
+// `--local` (the dev D1 under site/.cloudflare/state) and `--remote` (the deployed D1
+// in CI), so the incremental crawl is verifiable locally and unchanged in production.
 
 export type D1Mode = "local" | "remote";
 
 const SITE = resolve(dirname(fileURLToPath(import.meta.url)), "../../site");
 const DB_NAME = "pkgstory";
 const WRANGLER = resolve(SITE, "node_modules/.bin/wrangler");
+
+// `astro dev` reads local bindings from the Cloudflare Vite plugin's state directory,
+// not Wrangler's default .wrangler/state.
+function modeArgs(mode: D1Mode): string[] {
+  return mode === "local" ? ["--local", "--persist-to=.cloudflare/state"] : ["--remote"];
+}
 
 function run(args: string[]): string {
   // Use only the lockfile-installed CLI; a missing site install must fail closed.
@@ -39,7 +45,7 @@ export function sqlLit(v: unknown): string {
 }
 
 function d1Exec(mode: D1Mode, sql: string): Array<{ results: Record<string, unknown>[] }> {
-  const out = run([`--${mode}`, "--json", "--command", sql]);
+  const out = run([...modeArgs(mode), "--json", "--command", sql]);
   // Tolerate leading banner lines, anchored to line start so a "▲ [WARNING] …"
   // banner's own bracket can't fool it — the JSON array opens at column 0.
   const start = out.search(/^\[/m);
@@ -109,7 +115,7 @@ function withTempFile(name: string, content: string, fn: (path: string) => void)
 }
 
 export function d1Apply(mode: D1Mode, sql: string): void {
-  withTempFile("delta.sql", sql, (file) => run([`--${mode}`, "--yes", "--file", file]));
+  withTempFile("delta.sql", sql, (file) => run([...modeArgs(mode), "--yes", "--file", file]));
 }
 
 /**
@@ -360,7 +366,7 @@ export function kvGet(mode: D1Mode, key: string): string | null {
   try {
     return execFileSync(
       WRANGLER,
-      ["kv", "key", "get", key, "--binding", "CACHE", `--${mode}`, "--text"],
+      ["kv", "key", "get", key, "--binding", "CACHE", ...modeArgs(mode), "--text"],
       {
         cwd: SITE,
         encoding: "utf8",
@@ -386,7 +392,7 @@ export function kvPut(mode: D1Mode, key: string, value: string): void {
   withTempFile(`${key}.json`, value, (file) =>
     execFileSync(
       WRANGLER,
-      ["kv", "key", "put", key, "--binding", "CACHE", `--${mode}`, "--path", file],
+      ["kv", "key", "put", key, "--binding", "CACHE", ...modeArgs(mode), "--path", file],
       {
         cwd: SITE,
         encoding: "utf8",

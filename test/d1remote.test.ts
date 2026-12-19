@@ -34,7 +34,16 @@ describe("Wrangler execution", () => {
     const wrangler = resolve(site, "node_modules/.bin/wrangler");
     expect(execFileSyncMock).toHaveBeenCalledWith(
       wrangler,
-      ["d1", "execute", "pkgstory", "--local", "--json", "--command", "SELECT 1"],
+      [
+        "d1",
+        "execute",
+        "pkgstory",
+        "--local",
+        "--persist-to=.cloudflare/state",
+        "--json",
+        "--command",
+        "SELECT 1",
+      ],
       expect.objectContaining({ cwd: site }),
     );
   });
@@ -332,7 +341,17 @@ describe("kv helpers", () => {
     expect(kvGet("local", "home")).toBe('{"formulae":1}');
     expect(execFileSyncMock).toHaveBeenCalledWith(
       expect.stringContaining("wrangler"),
-      ["kv", "key", "get", "home", "--binding", "CACHE", "--local", "--text"],
+      [
+        "kv",
+        "key",
+        "get",
+        "home",
+        "--binding",
+        "CACHE",
+        "--local",
+        "--persist-to=.cloudflare/state",
+        "--text",
+      ],
       expect.objectContaining({ encoding: "utf8" }),
     );
   });

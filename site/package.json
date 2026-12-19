@@ -9,23 +9,24 @@
     "dev": "astro dev",
     "check:headers": "node scripts/check-security-headers.mjs",
     "prebuild": "node scripts/check-security-headers.mjs",
-    "build": "WRANGLER_WRITE_LOGS=false astro build",
+    "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "deploy": "WRANGLER_WRITE_LOGS=false wrangler deploy --config dist/server/wrangler.json",
+    "deploy": "cf deploy --prebuilt --no-provision",
     "deploy:dry": "npm run deploy -- --dry-run",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.4.10",
+    "@astrojs/cloudflare": "^15.0.0",
     "@astrojs/rss": "^4.0.20",
-    "astro": "^7.4.14"
+    "astro": "^7.5.1"
   },
   "devDependencies": {
+    "cf": "1.1.0",
     "prettier": "^3.10.2",
     "prettier-plugin-astro": "^1.1.2",
-    "wrangler": "4.172.1"
+    "wrangler": "4.173.1"
   },
   "allowScripts": {
     "esbuild": false,

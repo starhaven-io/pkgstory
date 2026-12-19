@@ -1,6 +1,7 @@
 # Configuration for https://github.com/lycheeverse/lychee
 # Checks documentation links. `pkgstory/site` is SSR-backed and does not emit
-# static HTML pages under `site/dist/client/`; build/deploy checks cover the site.
+# static HTML pages under `site/.cloudflare/output/v1/workers/default/assets/`;
+# build/deploy checks cover the site.
 # Run: `just lychee` (requires `just site-build` first).
 
 max_concurrency = 20
