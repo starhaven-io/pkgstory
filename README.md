@@ -91,7 +91,7 @@ catalog scans out of request handlers:
   rather than running a D1 catalog scan for each request.
 
 The crawler uses the schedule in
-[`trigger/wrangler.jsonc`](trigger/wrangler.jsonc). It derives the delta since the
+[`trigger/cloudflare.config.ts`](trigger/cloudflare.config.ts). It derives the delta since the
 last commit it saw, writes only the new version events and bottle intervals to D1, and
 republishes the KV blobs. A small
 Cloudflare Worker (`trigger/`) dispatches that schedule. A separately deployed

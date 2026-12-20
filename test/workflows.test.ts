@@ -23,7 +23,7 @@ describe("CI workflow contracts", () => {
     try {
       for (const file of [
         "trigger/src/index.ts",
-        "trigger/wrangler.monitor.jsonc",
+        "trigger/cloudflare.config.ts",
         "site/src/pages/health.json.ts",
         ".github/workflows/crawl.yml",
         "scripts/check-npm-install-policy.mjs",
@@ -168,17 +168,17 @@ describe("CI workflow contracts", () => {
     }
   });
 
-  it("deploys each trigger configuration through its own workflow", () => {
-    for (const [file, config, command] of [
-      ["deploy-trigger.yml", "wrangler.jsonc", "npm run deploy"],
-      ["deploy-monitor-trigger.yml", "wrangler.monitor.jsonc", "npm run deploy:monitor"],
+  it("deploys each trigger Worker through its own workflow", () => {
+    for (const [file, command] of [
+      ["deploy-trigger.yml", "npm run deploy"],
+      ["deploy-monitor-trigger.yml", "npm run deploy:monitor"],
     ]) {
       const workflow = readFileSync(
         new URL(`../.github/workflows/${file}`, import.meta.url),
         "utf8",
       );
       const paths = workflow.split("  workflow_dispatch:")[0];
-      expect(paths).toContain(`      - "trigger/${config}"`);
+      expect(paths).toContain('      - "trigger/cloudflare.config.ts"');
       expect(paths).toContain('      - "trigger/src/**"');
       expect(workflow).toContain(`        run: ${command}\n`);
       expect(workflow).toContain("    environment: cloudflare\n");

@@ -1,12 +1,13 @@
 # Workflow triggers
 
 Two separately deployed Cloudflare Workers schedule pkgstory workflows through
-GitHub's `workflow_dispatch` endpoint as the **starhaven-bot** GitHub App:
+GitHub's `workflow_dispatch` endpoint as the **starhaven-bot** GitHub App. Both are
+defined in [cloudflare.config.ts](cloudflare.config.ts); the `cf` mode selects one:
 
-| Worker | Configuration | Schedule (UTC) | Workflow |
+| Worker | `cf` mode | Schedule (UTC) | Workflow |
 | --- | --- | --- | --- |
-| `pkgstory-crawl-trigger` | [wrangler.jsonc](wrangler.jsonc) | Every 30 minutes | [Crawl](../.github/workflows/crawl.yml) |
-| `pkgstory-monitor-trigger` | [wrangler.monitor.jsonc](wrangler.monitor.jsonc) | Hourly at :11 | [Check crawl dispatch](../.github/workflows/check-crawl-dispatch.yml) |
+| `pkgstory-crawl-trigger` | default | Every 30 minutes | [Crawl](../.github/workflows/crawl.yml) |
+| `pkgstory-monitor-trigger` | `--mode monitor` | Hourly at :11 | [Check crawl dispatch](../.github/workflows/check-crawl-dispatch.yml) |
 
 ## Why
 
@@ -15,9 +16,9 @@ monitor Worker dispatches the existing check independently of the crawl Worker;
 it does not wait for a crawl dispatch or crawl completion. Both workflows retain
 their GitHub `schedule:` fallbacks.
 
-The Workers share source code and depend on Cloudflare cron, GitHub, and the
-starhaven-bot App. Their secret bindings and deployment workflows are separate.
-This isolates a missing crawl cron or broken crawl Worker configuration, but
+The Workers share source code and a configuration file, and depend on Cloudflare
+cron, GitHub, and the starhaven-bot App. Their secret bindings, schedules and
+deployment workflows are separate. This isolates a missing crawl cron, but
 both Workers stop dispatching during a shared Cloudflare cron outage or loss of
 App access. The GitHub fallback uses `GITHUB_TOKEN`, so it can still alert on
 missing crawl dispatches during those failures, though scheduling delays can
@@ -37,7 +38,7 @@ write access. The `WORKFLOW` variable selects one of the two allowed workflows;
 both always target `main`. Missing or unsupported targets fail before contacting
 GitHub.
 
-The App ID (`3331849`) is non-secret and lives in both configurations. Each Worker
+The App ID (`3331849`) is non-secret and lives in the configuration. Each Worker
 requires its own `APP_PRIVATE_KEY` secret binding; deploying the monitor does not
 copy the crawl Worker's secret.
 
@@ -60,26 +61,27 @@ copy the crawl Worker's secret.
    ```sh
    cd trigger
    npm ci --strict-allow-scripts
-   npx wrangler secret put APP_PRIVATE_KEY --config wrangler.monitor.jsonc < /path/to/starhaven-monitor.pk8.pem
+   npx wrangler secret put APP_PRIVATE_KEY --name pkgstory-monitor-trigger < /path/to/starhaven-monitor.pk8.pem
    ```
    If the Worker does not exist, Wrangler creates a placeholder to hold the secret
    without prompting when stdin is redirected as above. Leave deployment to the
    Deploy Monitor Trigger workflow after the reviewed changes merge to `main`;
    that installs the code and cron. An existing crawl Worker needs no secret
    change when adding the monitor. To provision a new crawl Worker, set its
-   PKCS#8 key the same way with `--config wrangler.jsonc` and let Deploy Trigger
+   PKCS#8 key the same way with `--name pkgstory-crawl-trigger` and let Deploy Trigger
    install it.
 
 Configure the monitor's secret before merging changes that activate its
-automatic deployment. Without it, scheduled invocations fail. Secrets persist
-across redeploys. The project denies its current dependency install scripts;
+automatic deployment. The configuration declares `APP_PRIVATE_KEY` as a required
+secret, so `cf` refuses to deploy a Worker that lacks it. Secrets persist across
+redeploys. The project denies its current dependency install scripts;
 run `just npm-policy` after dependency changes.
 
-Changes to each configuration redeploy only its Worker. Shared source and
-dependency changes redeploy both through [Deploy Trigger](../.github/workflows/deploy-trigger.yml)
-and [Deploy Monitor Trigger](../.github/workflows/deploy-monitor-trigger.yml), with
+Configuration, source and dependency changes redeploy both Workers through
+[Deploy Trigger](../.github/workflows/deploy-trigger.yml) and
+[Deploy Monitor Trigger](../.github/workflows/deploy-monitor-trigger.yml), with
 separate concurrency groups. Both require `main` and use the `cloudflare`
-environment. `just trigger-deploy-dry` validates both configurations.
+environment. `just trigger-deploy-dry` validates both Workers.
 
 ## Verify scheduling
 
@@ -89,7 +91,7 @@ then check a scheduled :11 invocation with:
 
 ```sh
 cd trigger
-npx wrangler tail --config wrangler.monitor.jsonc
+npx wrangler tail pkgstory-monitor-trigger
 ```
 
 Confirm a new bot-authored `workflow_dispatch` run of `check-crawl-dispatch.yml`
@@ -103,5 +105,5 @@ observe successive hourly invocations before calling scheduling verified.
   including fleet sync in `dot_github`. Update and verify every consumer before
   revoking the old key. Repository files do not establish which hosted secrets
   contain the same key.
-- Neither Worker has a `fetch` handler, and `workers_dev`/`preview_urls` are off,
+- Neither Worker has a `fetch` handler, and `workersDev`/`previewUrls` are off,
   so neither exposes a public HTTP endpoint.

@@ -267,6 +267,7 @@ jobs:
         working-directory: trigger
         run: npm run deploy:dry
         env:
+          CF_SEND_TELEMETRY: "false"
           WRANGLER_SEND_METRICS: "false"
 
 

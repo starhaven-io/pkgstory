@@ -16,18 +16,29 @@ let publicKey: CryptoKey;
 
 const triggers = [
   {
-    config: "wrangler.jsonc",
+    key: "crawl",
+    script: "deploy",
+    deploy: "cf deploy --no-provision",
     name: "pkgstory-crawl-trigger",
     workflow: "crawl.yml",
     cron: "*/30 * * * *",
   },
   {
-    config: "wrangler.monitor.jsonc",
+    key: "monitor",
+    script: "deploy:monitor",
+    deploy: "cf deploy --mode monitor --no-provision",
     name: "pkgstory-monitor-trigger",
     workflow: "check-crawl-dispatch.yml",
     cron: "11 * * * *",
   },
 ] as const;
+
+const config = readFileSync(new URL("../trigger/cloudflare.config.ts", import.meta.url), "utf8");
+const scripts = (
+  JSON.parse(readFileSync(new URL("../trigger/package.json", import.meta.url), "utf8")) as {
+    scripts: Record<string, string>;
+  }
+).scripts;
 
 beforeAll(async () => {
   const keys = await crypto.subtle.generateKey(
@@ -68,14 +79,18 @@ async function runScheduled(env: Env): Promise<void> {
   await pending;
 }
 
-describe.each(triggers)("$name Worker", ({ config, name, workflow, cron }) => {
+describe.each(triggers)("$name Worker", ({ key, script, deploy, name, workflow, cron }) => {
   it("has its own schedule and no public endpoint", () => {
-    const text = readFileSync(new URL(`../trigger/${config}`, import.meta.url), "utf8");
-    expect(text).toContain(`"name": "${name}"`);
-    expect(text).toContain(`"WORKFLOW": "${workflow}"`);
-    expect(text).toContain(`"crons": ["${cron}"]`);
-    expect(text).toContain('"workers_dev": false');
-    expect(text).toContain('"preview_urls": false');
+    const entry = config.split(`\n  ${key}: {\n`)[1]?.split("\n  },")[0];
+    expect(entry).toBeDefined();
+    expect(entry).toContain(`name: "${name}"`);
+    expect(entry).toContain(`workflow: "${workflow}"`);
+    expect(entry).toContain(`schedule: "${cron}"`);
+    expect(config).toContain('mode === "monitor" ? workers.monitor : workers.crawl');
+    expect(config).toContain("workersDev: false");
+    expect(config).toContain("previewUrls: false");
+    expect(config).toContain("APP_PRIVATE_KEY: bindings.secret()");
+    expect(scripts[script]).toMatch(new RegExp(`(^| )${deploy}$`));
   });
 
   it("mints an installation token and dispatches its configured workflow", async () => {
