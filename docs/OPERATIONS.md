@@ -16,7 +16,7 @@ interrupts an active D1 write.
 ## Freshness model
 
 - The trigger Worker fires `workflow_dispatch` on the cron defined in
-  [`trigger/wrangler.jsonc`](../trigger/wrangler.jsonc); `crawl.yml` runs
+  [`trigger/cloudflare.config.ts`](../trigger/cloudflare.config.ts); `crawl.yml` runs
   `pkgstory crawl --d1 remote`, which writes the delta to D1 and republishes the KV blobs.
 - Every crawl, including an up-to-date one, advances that source's
   `crawl_state.last_crawled_at` heartbeat after that source succeeds. A missing D1
@@ -72,11 +72,12 @@ Triage in this order:
 2. Check the [crawl workflow runs](https://github.com/starhaven-io/pkgstory/actions/workflows/crawl.yml).
    Failed runs indicate a crawler, tap, or Wrangler problem; no recent runs
    indicate that the trigger is not dispatching.
-3. Inspect trigger Worker logs with `cd trigger && npx wrangler tail`.
+3. Inspect trigger Worker logs with
+   `cd trigger && npx wrangler tail pkgstory-crawl-trigger`.
    Dispatch failures are logged and rethrown, so they appear as errored
    invocations in Cloudflare observability.
 4. If dispatch checks themselves are missing, inspect the monitor Worker with
-   `cd trigger && npx wrangler tail --config wrangler.monitor.jsonc`. Confirm its
+   `cd trigger && npx wrangler tail pkgstory-monitor-trigger`. Confirm its
    cron is enabled and its separate `APP_PRIVATE_KEY` secret is configured.
 
 The next successful crawl derives everything since the stored cursor. The

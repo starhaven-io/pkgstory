@@ -9,15 +9,16 @@
     "node": ">=26.0.0"
   },
   "scripts": {
-    "deploy": "WRANGLER_WRITE_LOGS=false wrangler deploy",
-    "deploy:monitor": "WRANGLER_WRITE_LOGS=false wrangler deploy --config wrangler.monitor.jsonc",
+    "deploy": "WRANGLER_WRITE_LOGS=false cf deploy --no-provision",
+    "deploy:monitor": "WRANGLER_WRITE_LOGS=false cf deploy --mode monitor --no-provision",
     "deploy:dry": "npm run deploy -- --dry-run && npm run deploy:monitor -- --dry-run",
-    "dev": "WRANGLER_WRITE_LOGS=false wrangler dev --test-scheduled",
-    "dev:monitor": "WRANGLER_WRITE_LOGS=false wrangler dev --config wrangler.monitor.jsonc --test-scheduled",
+    "dev": "WRANGLER_WRITE_LOGS=false cf dev -- --test-scheduled",
+    "dev:monitor": "WRANGLER_WRITE_LOGS=false cf dev --mode monitor -- --test-scheduled",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261106.1",
+    "cf": "1.1.0",
     "typescript": "^7.0.2",
     "wrangler": "4.172.1"
   },

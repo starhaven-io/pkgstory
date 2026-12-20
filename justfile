@@ -133,11 +133,11 @@ trigger-typecheck:
 
 # Verify both trigger Worker deployments without publishing
 trigger-deploy-dry:
-    cd trigger && WRANGLER_SEND_METRICS=false npm run deploy:dry
+    cd trigger && CF_SEND_TELEMETRY=false WRANGLER_SEND_METRICS=false npm run deploy:dry
 
 # Deploy the trigger Worker to Cloudflare
 trigger-deploy:
-    cd trigger && WRANGLER_SEND_METRICS=false npm run deploy
+    cd trigger && CF_SEND_TELEMETRY=false WRANGLER_SEND_METRICS=false npm run deploy
 
 # Run the monitor trigger Worker locally
 trigger-monitor-dev:
@@ -145,7 +145,7 @@ trigger-monitor-dev:
 
 # Deploy the monitor trigger Worker to Cloudflare
 trigger-monitor-deploy:
-    cd trigger && WRANGLER_SEND_METRICS=false npm run deploy:monitor
+    cd trigger && CF_SEND_TELEMETRY=false WRANGLER_SEND_METRICS=false npm run deploy:monitor
 
 # Check
 
@@ -197,7 +197,7 @@ check:
     echo "--- trigger-typecheck ---"
     (cd trigger && npm run typecheck) || failed=1
     echo "--- trigger-deploy-dry ---"
-    (cd trigger && WRANGLER_SEND_METRICS=false npm run deploy:dry) || failed=1
+    (cd trigger && CF_SEND_TELEMETRY=false WRANGLER_SEND_METRICS=false npm run deploy:dry) || failed=1
     if [ ${#skipped[@]} -gt 0 ]; then
         echo ""
         echo "Checks skipped due to missing tools:"
