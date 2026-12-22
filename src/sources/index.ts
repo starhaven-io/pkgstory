@@ -1,4 +1,4 @@
-import { headFile, repoExists, repoRoot } from "../git.ts";
+import { headFile, repoExists, repoRoot, rootFileHistory } from "../git.ts";
 import { CASK_HISTORY_PARENTS, CORE_HISTORY_PARENTS, type HistoryParents } from "./history.ts";
 
 export type SourceId = "homebrew-formula" | "homebrew-cask";
@@ -7,6 +7,17 @@ export type PackageKind = "formula" | "cask";
 export interface PackageReplacement {
   renamedTo: string | null;
   migratedTo: string | null;
+}
+
+/** A target the tap no longer lists, and when its entry was dropped. */
+export interface RetiredTarget {
+  target: string;
+  until: number;
+}
+
+export interface RetiredTargets {
+  renames: Map<string, RetiredTarget>;
+  migrations: Map<string, RetiredTarget>;
 }
 
 export interface Source {
@@ -27,6 +38,8 @@ export interface Source {
   packageOf(path: string): string | null;
   /** Current root-level rename/migration metadata, keyed by old package name. */
   packageReplacements(ref?: string): Map<string, PackageReplacement>;
+  /** Last target of each entry that an earlier version of that metadata listed. */
+  retiredTargets(ref?: string): RetiredTargets;
 }
 
 interface SourceDef {
@@ -73,8 +86,13 @@ function shardsFor(kind: PackageKind, name: string): string[] {
   return [...new Set([shardOf(kind, name), name[0]?.toLowerCase() ?? "_"])];
 }
 
-function rootMap(repoDir: string, file: string, ref: string): Map<string, string> {
-  const raw = headFile(repoDir, file, ref);
+const MIGRATIONS_FILE = "tap_migrations.json";
+
+function renamesFile(kind: PackageKind): string {
+  return kind === "formula" ? "formula_renames.json" : "cask_renames.json";
+}
+
+function parseTargets(raw: string | null): Map<string, string> {
   if (raw === null) return new Map();
 
   const parsed = JSON.parse(raw) as unknown;
@@ -91,18 +109,42 @@ function loadPackageReplacements(
   kind: PackageKind,
   ref: string,
 ): Map<string, PackageReplacement> {
-  const renameFile = kind === "formula" ? "formula_renames.json" : "cask_renames.json";
   const out = new Map<string, PackageReplacement>();
 
-  for (const [from, to] of rootMap(repoDir, renameFile, ref)) {
+  for (const [from, to] of parseTargets(headFile(repoDir, renamesFile(kind), ref))) {
     out.set(from, { renamedTo: to, migratedTo: null });
   }
-  for (const [from, to] of rootMap(repoDir, "tap_migrations.json", ref)) {
+  for (const [from, to] of parseTargets(headFile(repoDir, MIGRATIONS_FILE, ref))) {
     const replacement = out.get(from) ?? { renamedTo: null, migratedTo: null };
     replacement.migratedTo = to;
     out.set(from, replacement);
   }
   return out;
+}
+
+function loadRetiredTargets(repoDir: string, kind: PackageKind, ref: string): RetiredTargets {
+  const history = rootFileHistory(repoDir, [renamesFile(kind), MIGRATIONS_FILE], ref);
+  const retiredFrom = (file: string): Map<string, RetiredTarget> => {
+    const retired = new Map<string, RetiredTarget>();
+    let listed = new Map<string, string>();
+    for (const { path, content, committedAt } of history) {
+      if (path !== file) continue;
+      let next: Map<string, string>;
+      try {
+        next = parseTargets(content);
+      } catch {
+        // An unparsable version is permanent in history, so it must not fail every full crawl.
+        continue;
+      }
+      for (const [name, target] of listed) {
+        if (!next.has(name)) retired.set(name, { target, until: committedAt });
+      }
+      for (const name of next.keys()) retired.delete(name);
+      listed = next;
+    }
+    return retired;
+  };
+  return { renames: retiredFrom(renamesFile(kind)), migrations: retiredFrom(MIGRATIONS_FILE) };
 }
 
 /** Exported for tests, which point a real Source at a fixture repo. */
@@ -155,6 +197,9 @@ export function makeSource(def: SourceDef, repoDir: string): Source {
     },
     packageReplacements(ref = "HEAD"): Map<string, PackageReplacement> {
       return loadPackageReplacements(repoDir, def.kind, ref);
+    },
+    retiredTargets(ref = "HEAD"): RetiredTargets {
+      return loadRetiredTargets(repoDir, def.kind, ref);
     },
   };
 }

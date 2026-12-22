@@ -54,6 +54,7 @@ const formulaSource: Source = {
   pathsFor: (name) => [`Formula/${name}.rb`],
   packageOf: () => null,
   packageReplacements: () => new Map(),
+  retiredTargets: () => ({ renames: new Map(), migrations: new Map() }),
 };
 
 const caskSource: Source = {

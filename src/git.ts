@@ -237,6 +237,45 @@ export function headFile(repoDir: string, path: string, ref = "HEAD"): string | 
   });
 }
 
+/** Changes to root files along first-parent history, oldest first; content is null once deleted. */
+export function rootFileHistory(
+  repoDir: string,
+  paths: string[],
+  ref = "HEAD",
+): { path: string; content: string | null; committedAt: number }[] {
+  const out = execFileSync(
+    "git",
+    [
+      "-C",
+      repoDir,
+      "log",
+      "--first-parent",
+      "--diff-merges=first-parent",
+      "--reverse",
+      "--raw",
+      "--no-renames",
+      "--no-abbrev",
+      `--format=${FORMAT}`,
+      ref,
+      "--",
+      ...paths.map((path) => `:(literal)${path}`),
+    ],
+    { encoding: "utf8", maxBuffer: 1024 * 1024 * 64 },
+  );
+  const changes = parseLog(out).flatMap(({ files, committedAt }) =>
+    files.map((file) => ({ ...file, committedAt })),
+  );
+  const blobs = batchCat(
+    repoDir,
+    changes.filter((change) => change.status !== "D").map((change) => change.blobSha),
+  );
+  return changes.map(({ path, blobSha, committedAt }) => ({
+    path,
+    content: blobs.get(blobSha) ?? null,
+    committedAt,
+  }));
+}
+
 /**
  * Package basenames present in `dir` at HEAD. The authoritative "still exists" signal
  * for removal detection: a package absent from this set has been deleted from the tap.

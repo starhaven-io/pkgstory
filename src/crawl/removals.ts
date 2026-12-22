@@ -1,6 +1,44 @@
 import type { DatabaseSync } from "node:sqlite";
 import { presentPackages } from "../git.ts";
-import type { Source } from "../sources/index.ts";
+import type { PackageReplacement, RetiredTarget, Source } from "../sources/index.ts";
+
+/**
+ * Where an absent package went. Homebrew prunes old rename and migration entries, so a
+ * name the tap no longer lists falls back to its last retired target. An entry dropped
+ * before the final removal described an earlier absence: the package came back since.
+ */
+function replacementResolver(
+  source: Source,
+  ref: string,
+  removedAt: ReadonlyMap<string, number | null>,
+): (name: string) => PackageReplacement {
+  const listed = source.packageReplacements(ref);
+  const retired = source.retiredTargets(ref);
+  const inForce = (targets: Map<string, RetiredTarget>, name: string): string | null => {
+    const entry = targets.get(name);
+    return entry && entry.until > (removedAt.get(name) ?? Number.POSITIVE_INFINITY)
+      ? entry.target
+      : null;
+  };
+  const renameOf = (name: string): string | null =>
+    listed.has(name) ? (listed.get(name)?.renamedTo ?? null) : inForce(retired.renames, name);
+
+  return (name) => {
+    const current = listed.get(name);
+    if (current) return current;
+    // Homebrew points an old name at the newest one when a target is renamed again, but
+    // only while both entries are listed. A target with no indexed history has no page.
+    const seen = new Set([name]);
+    let renamedTo: string | null = null;
+    let next = renameOf(name);
+    while (next !== null && !seen.has(next) && removedAt.has(next)) {
+      renamedTo = next;
+      seen.add(next);
+      next = removedAt.get(next) === null ? null : renameOf(next);
+    }
+    return { renamedTo, migratedTo: inForce(retired.migrations, name) };
+  };
+}
 
 /**
  * Flag packages whose file is gone from the tap at HEAD. The present-at-HEAD set is
@@ -10,23 +48,12 @@ import type { Source } from "../sources/index.ts";
  */
 export function reconcileRemovals(db: DatabaseSync, source: Source, ref = "HEAD"): number {
   const present = presentPackages(source.repoDir, source.dir, source.packageOf, ref);
-  const replacements = source.packageReplacements(ref);
 
   db.exec("CREATE TEMP TABLE IF NOT EXISTS _present (name TEXT PRIMARY KEY)");
-  db.exec(
-    "CREATE TEMP TABLE IF NOT EXISTS _replacement (name TEXT PRIMARY KEY, renamed_to TEXT, migrated_to TEXT)",
-  );
   db.exec("DELETE FROM _present");
-  db.exec("DELETE FROM _replacement");
   const ins = db.prepare("INSERT OR IGNORE INTO _present (name) VALUES (?)");
-  const insReplacement = db.prepare(
-    "INSERT OR REPLACE INTO _replacement (name, renamed_to, migrated_to) VALUES (?, ?, ?)",
-  );
   db.exec("BEGIN");
   for (const name of present) ins.run(name);
-  for (const [name, replacement] of replacements) {
-    insReplacement.run(name, replacement.renamedTo, replacement.migratedTo);
-  }
   db.exec("COMMIT");
 
   const removed = (
@@ -50,13 +77,6 @@ export function reconcileRemovals(db: DatabaseSync, source: Source, ref = "HEAD"
           WHERE source = ? AND name NOT IN (SELECT name FROM _present)`,
   ).run(source.id);
 
-  db.prepare(
-    `UPDATE packages
-        SET renamed_to = (SELECT renamed_to FROM _replacement r WHERE r.name = packages.name),
-            migrated_to = (SELECT migrated_to FROM _replacement r WHERE r.name = packages.name)
-      WHERE source = ? AND name NOT IN (SELECT name FROM _present)`,
-  ).run(source.id);
-
   // Reinstated: a previously-removed package that's present again.
   db.prepare(
     `UPDATE packages
@@ -66,7 +86,26 @@ export function reconcileRemovals(db: DatabaseSync, source: Source, ref = "HEAD"
         AND name IN (SELECT name FROM _present)`,
   ).run(source.id);
 
+  const removedAt = new Map(
+    (
+      db.prepare("SELECT name, removed_at FROM packages WHERE source = ?").all(source.id) as {
+        name: string;
+        removed_at: number | null;
+      }[]
+    ).map((row) => [row.name, row.removed_at]),
+  );
+  const replacementOf = replacementResolver(source, ref, removedAt);
+  const setReplacement = db.prepare(
+    "UPDATE packages SET renamed_to = ?, migrated_to = ? WHERE source = ? AND name = ?",
+  );
+  db.exec("BEGIN");
+  for (const name of removedAt.keys()) {
+    if (present.has(name)) continue;
+    const { renamedTo, migratedTo } = replacementOf(name);
+    setReplacement.run(renamedTo, migratedTo, source.id, name);
+  }
+  db.exec("COMMIT");
+
   db.exec("DROP TABLE _present");
-  db.exec("DROP TABLE _replacement");
   return removed;
 }
