@@ -73,6 +73,10 @@ older macOS and Linux-only casks. A change confined to a secondary platform
 leaves the representative version unchanged. A package page and its JSON
 `versionSelection` field identify histories built with this policy.
 
+Lifecycle state follows the newest macOS release on Apple Silicon for both sources. A
+deprecation or disablement declared only for Intel, Linux or an older macOS release
+does not mark the package.
+
 A `git ls-tree` pass over the crawl's pinned Git revision reconciles which packages
 still exist in the tap. For absent packages, pkgstory consults that revision's tap-root
 `formula_renames.json`/`cask_renames.json` and `tap_migrations.json` files before

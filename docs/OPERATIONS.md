@@ -114,10 +114,11 @@ node scripts/check-history-tip.ts pkgstory-rebuilt.db "$(brew --cache)/api/inter
 ```
 
 The script checks each Ruby source checksum at the metadata's tap revision and
-compares its parsed version and revision with Homebrew's published values. It
-also checks the stored current version and revision for packages with identical
-source at the seed's tap revision. It reports changed sources separately. Review
-historical transitions affected by a parser change against the original blobs.
+compares its parsed version, revision and lifecycle with Homebrew's published
+values. It also checks the stored current version, revision and lifecycle for
+packages with identical source at the seed's tap revision. It reports changed
+sources separately. Review historical transitions affected by a parser change
+against the original blobs.
 
 ```sh
 gh workflow disable crawl.yml
