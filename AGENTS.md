@@ -90,7 +90,8 @@ then mined `url`, then commit-subject fallback (`<name> <version>`). The
 `version_src` column records which source won: `version-stanza`, `url` (also
 used when `tag:` wins), `subject`, or `none`.
 
-Lifecycle and removal state is denormalized onto `packages`. `disable!` outranks
+Lifecycle and removal state is denormalized onto `packages`. Only stanzas that cover
+Apple Silicon on the newest macOS release count, and `disable!` outranks
 `deprecate!`; removals are reconciled against `git ls-tree HEAD` and preserve the
 last captured lifecycle so the site can explain why a package disappeared.
 

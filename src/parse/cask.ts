@@ -1,4 +1,10 @@
-import { MACOS_RELEASE_ORDER } from "../../site/src/lib/macos-releases.ts";
+import {
+  matchesPlatform,
+  type Platform,
+  platformBlock,
+  preferredPlatforms,
+  unlistedRelease,
+} from "./platform.ts";
 
 export interface ParsedCask {
   version: string | null;
@@ -6,39 +12,12 @@ export interface ParsedCask {
 
 const VERSION = /^version[ \t]+(?:(["'])([^"'\r\n]+)\1|:(latest)\b)/;
 const TOP_LEVEL_VERSION = /^ {2}version[ \t]+(?:(["'])([^"'\r\n]+)\1|:(latest)\b)/m;
-const PLATFORM_BLOCK = /^on_([a-z_]+)(?:\s+:(or_newer|or_older))?\s+do\s*(?:#.*)?$/;
-const SYSTEM_BLOCK =
-  /^on_system\s+:linux,\s*macos:\s*:([a-z_]+?)(?:_(or_newer|or_older))?\s+do\s*(?:#.*)?$/;
 const CONDITIONAL =
   /^(if|elsif)\s+(?:Hardware::CPU\.intel\?|MacOS\.(?:version|release)\s*<=\s*:([a-z_]+))\s*(?:#.*)?$/;
-// A lower index wins. Linux follows all macOS releases. Intel is the only
-// architecture with a macOS release before Big Sur in Homebrew's cask DSL.
-const unlistedRelease = "(unlisted macOS)";
-const releases = [unlistedRelease, ...[...MACOS_RELEASE_ORDER.keys()].reverse()];
-const knownPlatforms = new Set(["arm", "intel", "macos", "linux", ...MACOS_RELEASE_ORDER.keys()]);
-const oldestArmIndex = releases.indexOf("big_sur");
-const preferredPlatforms = releases.concat("linux").flatMap((os, index) =>
-  (os === "linux" || index <= oldestArmIndex ? ["arm", "intel"] : ["intel"]).map((arch) => ({
-    os,
-    arch,
-  })),
-);
-type Platform = (typeof preferredPlatforms)[number];
 interface Block {
   platforms: Platform[];
   unlisted: boolean;
   otherwise?: Platform[];
-}
-
-function matchesPlatform(platform: Platform, name: string, range?: string): boolean {
-  if (name === "arm" || name === "intel") return platform.arch === name;
-  if (name === "linux" || name === "macos") return (platform.os === "linux") === (name === "linux");
-  if (platform.os === "linux") return false;
-  const release = MACOS_RELEASE_ORDER.get(name) ?? Infinity;
-  const current = MACOS_RELEASE_ORDER.get(platform.os) ?? Infinity;
-  if (range === "or_newer") return current >= release;
-  if (range === "or_older") return current <= release;
-  return current === release;
 }
 
 export function parseCask(src: string): ParsedCask {
@@ -97,15 +76,11 @@ export function parseCask(src: string): ParsedCask {
       blocks[depth] = { platforms: selected, otherwise: remaining, unlisted: parent.unlisted };
       continue;
     }
-    const condition = PLATFORM_BLOCK.exec(statement) ?? SYSTEM_BLOCK.exec(statement);
-    if (condition?.[1]) {
-      const name = condition[1];
-      const withLinux = statement.startsWith("on_system ");
+    const condition = platformBlock(statement);
+    if (condition) {
       blocks[depth] = {
-        platforms: parent.platforms.filter(
-          (p) => (withLinux && p.os === "linux") || matchesPlatform(p, name, condition[2]),
-        ),
-        unlisted: parent.unlisted || !knownPlatforms.has(name),
+        platforms: parent.platforms.filter(condition.includes),
+        unlisted: parent.unlisted || condition.unlisted,
       };
     }
   }

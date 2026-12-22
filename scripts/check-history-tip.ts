@@ -5,13 +5,44 @@ import { DatabaseSync } from "node:sqlite";
 import { batchCat } from "../src/git.ts";
 import { parseCask } from "../src/parse/cask.ts";
 import { parseFormula } from "../src/parse/formula.ts";
+import { type Lifecycle, parseLifecycle, reasonPhrase } from "../src/parse/lifecycle.ts";
 import { resolveSources, SOURCE_IDS, type Source } from "../src/sources/index.ts";
+
+interface StanzaReference {
+  ":date"?: string;
+  ":because"?: string;
+}
 
 interface PackageReference {
   stable_version?: string;
   version?: string;
   revision?: number;
   ruby_source_checksum: string | { ":sha256": string };
+  deprecate_args?: StanzaReference;
+  disable_args?: StanzaReference;
+}
+
+// The metadata is already resolved for its own platform, so a stanza that only covers
+// another architecture or system is absent from it.
+function referenceLifecycle(entry: PackageReference): Lifecycle {
+  const stanza = (args: StanzaReference | undefined) => {
+    if (!args) return null;
+    const because = args[":because"];
+    return {
+      date: args[":date"] ?? null,
+      reason: because?.startsWith(":") ? reasonPhrase(because.slice(1)) : (because ?? null),
+    };
+  };
+  return { deprecate: stanza(entry.deprecate_args), disable: stanza(entry.disable_args) };
+}
+
+function describeLifecycle({ deprecate, disable }: Lifecycle): string {
+  return JSON.stringify([
+    deprecate?.date ?? null,
+    deprecate?.reason ?? null,
+    disable?.date ?? null,
+    disable?.reason ?? null,
+  ]);
 }
 
 function packageTree(source: Source, ref: string): Map<string, string> {
@@ -58,7 +89,9 @@ function compareSource(
   const stored = new Map(
     db
       .prepare(
-        "SELECT name, latest_version, latest_revision, removed_at FROM packages WHERE source = ?",
+        `SELECT name, latest_version, latest_revision, removed_at,
+                deprecate_date, deprecate_reason, disable_date, disable_reason
+           FROM packages WHERE source = ?`,
       )
       .all(source.id)
       .map((row) => [row.name, row]),
@@ -68,7 +101,8 @@ function compareSource(
     sameSource = 0,
     storedMatches = 0,
     changedSource = 0,
-    noVersion = 0;
+    noVersion = 0,
+    lifecycleMismatches = 0;
   for (let start = 0; start < entries.length; start += 500) {
     const chunk = entries.slice(start, start + 500).map(([name, entry]) => {
       const sha = files.get(name);
@@ -89,6 +123,29 @@ function compareSource(
           : entry.ruby_source_checksum[":sha256"];
       if (createHash("sha256").update(blob).digest("hex") !== checksum)
         throw new Error(`Source checksum mismatch for ${source.id}/${name} at ${reference}`);
+      const row = stored.get(name);
+      const expectedLifecycle = describeLifecycle(referenceLifecycle(entry));
+      const parsedLifecycle = describeLifecycle(parseLifecycle(blob));
+      if (parsedLifecycle !== expectedLifecycle) {
+        lifecycleMismatches++;
+        console.error(
+          `${source.id}/${name}: parsed lifecycle ${parsedLifecycle}, expected ${expectedLifecycle}`,
+        );
+      }
+      if (row && sha === seedFiles.get(name)) {
+        const storedLifecycle = JSON.stringify([
+          row.deprecate_date,
+          row.deprecate_reason,
+          row.disable_date,
+          row.disable_reason,
+        ]);
+        if (storedLifecycle !== expectedLifecycle) {
+          lifecycleMismatches++;
+          console.error(
+            `${source.id}/${name}: stored lifecycle ${storedLifecycle}, expected ${expectedLifecycle}`,
+          );
+        }
+      }
       const version = source.kind === "formula" ? entry.stable_version : entry.version;
       if (version == null) {
         noVersion++;
@@ -107,7 +164,6 @@ function compareSource(
         continue;
       }
       sameSource++;
-      const row = stored.get(name);
       if (
         row &&
         row.removed_at === null &&
@@ -123,9 +179,14 @@ function compareSource(
   }
   const comparable = entries.length - noVersion;
   console.log(
-    `${source.id} metadata ${reference}, seed ${cursor.mainline_sha}: parser ${parsed}/${comparable}, stored ${storedMatches}/${sameSource} identical sources, ${changedSource} changed sources, ${noVersion} without a reference version`,
+    `${source.id} metadata ${reference}, seed ${cursor.mainline_sha}: parser ${parsed}/${comparable}, stored ${storedMatches}/${sameSource} identical sources, ${changedSource} changed sources, ${noVersion} without a reference version, ${lifecycleMismatches} lifecycle mismatches`,
   );
-  return parsed === comparable && sameSource > 0 && storedMatches === sameSource;
+  return (
+    parsed === comparable &&
+    sameSource > 0 &&
+    storedMatches === sameSource &&
+    lifecycleMismatches === 0
+  );
 }
 
 try {

@@ -641,6 +641,60 @@ end`;
     });
   });
 
+  it.each([
+    ["unreachable", "is no longer reliably reachable upstream"],
+    ["moved_to_mas", "is now exclusively distributed on the Mac App Store"],
+    ["no_longer_meets_criteria", "no longer meets the criteria for acceptable casks"],
+  ])("phrases %s as brew does", (symbol, reason) => {
+    expect(parseLifecycle(`  disable! because: :${symbol}`).disable?.reason).toBe(reason);
+  });
+
+  it.each(["on_intel", "on_linux", "on_monterey :or_older", "on_sequoia"])(
+    "ignores a stanza that only covers %s",
+    (block) => {
+      const src = `cask "foo" do\n  version "1.0"\n\n  ${block} do\n    sha256 "aaaa"\n\n    deprecate! date: "2025-12-10", because: :discontinued\n    disable! date: "2026-12-10", because: :discontinued\n  end\nend`;
+      expect(parseLifecycle(src)).toEqual({ deprecate: null, disable: null });
+    },
+  );
+
+  it.each([
+    "on_arm",
+    "on_macos",
+    "on_ventura :or_newer",
+    "on_system :linux, macos: :ventura_or_newer",
+  ])("keeps a stanza that covers %s", (block) => {
+    const src = `class Foo < Formula\n  ${block} do\n    disable! because: :unmaintained\n  end\nend`;
+    expect(parseLifecycle(src).disable?.reason).toBe("is not maintained upstream");
+  });
+
+  it("checks every enclosing block and reads past stanzas for other platforms", () => {
+    // Casks/d/donut.rb in homebrew/cask
+    const nested = `  on_macos do
+    on_arm do
+      sha256 "aaaa"
+    end
+    on_intel do
+      deprecate! date: "2026-09-01", because: :discontinued
+    end
+  end`;
+    expect(parseLifecycle(nested).deprecate).toBeNull();
+
+    const perPlatform = `  on_linux do
+    deprecate! date: "2026-01-01", because: "needs a newer libc"
+  end
+  on_macos do
+    deprecate! date: "2026-02-02", because: :unsupported
+  end`;
+    expect(parseLifecycle(perPlatform).deprecate).toEqual({
+      date: "2026-02-02",
+      reason: "is not supported upstream",
+    });
+    expect(
+      parseLifecycle(`${nested}\n\n  deprecate! date: "2027-01-01", because: :unmaintained`)
+        .deprecate,
+    ).toEqual({ date: "2027-01-01", reason: "is not maintained upstream" });
+  });
+
   it("falls back to a grammatical predicate for an unknown symbol", () => {
     expect(parseLifecycle("  disable! because: :some_new_reason").disable?.reason).toBe(
       "is some new reason",
