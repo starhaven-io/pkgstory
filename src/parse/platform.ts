@@ -1,4 +1,9 @@
-import { MACOS_RELEASE_ORDER } from "../../site/src/lib/macos-releases.ts";
+import {
+  MAC_OS_X_VERSIONS,
+  MACOS_RELEASE_ORDER,
+  MACOS_VERSIONS,
+  OS_X_VERSIONS,
+} from "../../site/src/lib/macos-releases.ts";
 
 const PLATFORM_BLOCK = /^on_([a-z_]+)(?:\s+:(or_newer|or_older))?\s+do\s*(?:#.*)?$/;
 const SYSTEM_BLOCK =
@@ -22,7 +27,7 @@ export const representativePlatform = preferredPlatforms.find(
   (p) => p.os !== unlistedRelease,
 ) as Platform;
 
-export function matchesPlatform(platform: Platform, name: string, range?: string): boolean {
+function matchesPlatform(platform: Platform, name: string, range?: string): boolean {
   if (name === "arm" || name === "intel") return platform.arch === name;
   if (name === "linux" || name === "macos") return (platform.os === "linux") === (name === "linux");
   if (platform.os === "linux") return false;
@@ -45,4 +50,48 @@ export function platformBlock(
     unlisted: !knownPlatforms.has(name),
     includes: (p) => (withLinux && p.os === "linux") || matchesPlatform(p, name, condition[2]),
   };
+}
+
+const CPU_TEST = /^Hardware::CPU\.(?:([a-z_0-9]+)\?|type\s*==\s*:([a-z_0-9]+))$/;
+const RELEASE_TEST =
+  /^MacOS\.(?:version|release)\s*(<=|>=|==|<|>)\s*(?::([a-z_]+)|(["']?)([\d.]+)\3)$/;
+// Old casks also name a release by number or without its underscore.
+const releaseOrder = new Map(
+  [...MAC_OS_X_VERSIONS, ...OS_X_VERSIONS, ...MACOS_VERSIONS].flatMap(([name, number], order) =>
+    [name, name.replaceAll("_", ""), number].map((key) => [key, order] as const),
+  ),
+);
+const cpuTests = new Map<string, (platform: Platform) => boolean>([
+  ["intel", (p) => p.arch === "intel"],
+  ["ppc", () => false],
+  ["is_32_bit", () => false],
+  ["is_64_bit", () => true],
+]);
+const comparisons: Record<string, (a: number, b: number) => boolean> = {
+  "<=": (a, b) => a <= b,
+  ">=": (a, b) => a >= b,
+  "==": (a, b) => a === b,
+  "<": (a, b) => a < b,
+  ">": (a, b) => a > b,
+};
+
+function platformTest(source: string): ((platform: Platform) => boolean) | null {
+  const cpu = CPU_TEST.exec(source);
+  if (cpu) return cpuTests.get(cpu[1] ?? cpu[2] ?? "") ?? null;
+  const [, operator = "", name, , number] = RELEASE_TEST.exec(source) ?? [];
+  const compare = comparisons[operator];
+  if (!compare) return null;
+  const bound = releaseOrder.get(name ?? number ?? "") ?? Infinity;
+  return (p) => p.os !== "linux" && compare(releaseOrder.get(p.os) ?? Infinity, bound);
+}
+
+/** Which platforms satisfy a historical `if` condition; null when any part is unrecognized. */
+export function platformCondition(source: string): ((platform: Platform) => boolean) | null {
+  const alternatives: ((platform: Platform) => boolean)[][] = [];
+  for (const alternative of source.split(/\s(?:\|\||or)\s/)) {
+    const tests = alternative.split(/\s(?:&&|and)\s/).map((term) => platformTest(term.trim()));
+    if (!tests.every((test) => test !== null)) return null;
+    alternatives.push(tests);
+  }
+  return (p) => alternatives.some((tests) => tests.every((test) => test(p)));
 }
