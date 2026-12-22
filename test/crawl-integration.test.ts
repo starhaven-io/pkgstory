@@ -1445,4 +1445,129 @@ describe("reconcileRemovals (full-crawl path)", () => {
     ]);
     db.close();
   });
+
+  describe("with rename and migration entries the tap has since pruned", () => {
+    type Targets = Record<string, string>;
+    const maps = (tap: TapRepo, renames: Targets, migrations: Targets = {}) => {
+      tap.write("formula_renames.json", JSON.stringify(renames));
+      tap.write("tap_migrations.json", JSON.stringify(migrations));
+    };
+    const add = (tap: TapRepo, ...names: string[]) => {
+      for (const name of names) tap.write(`Formula/${name[0]}/${name}.rb`, formula(name, "1.0"));
+    };
+    const remove = (tap: TapRepo, ...names: string[]) => {
+      for (const name of names) tap.git("rm", "-q", `Formula/${name[0]}/${name}.rb`);
+    };
+    const targets = async (tap: TapRepo, names: string[]) => {
+      const db = openDb(":memory:");
+      await buildCommitIndex(db, tap.source, names);
+      reconcileRemovals(db, tap.source);
+      const rows = db.prepare("SELECT name, renamed_to, migrated_to FROM packages").all() as {
+        name: string;
+        renamed_to: string | null;
+        migrated_to: string | null;
+      }[];
+      db.close();
+      return Object.fromEntries(rows.map((r) => [r.name, r.renamed_to ?? r.migrated_to]));
+    };
+
+    it("keeps the target, including one that has itself been removed", async () => {
+      const tap = new TapRepo();
+      add(tap, "live", "old", "themes", "moved");
+      tap.commit("add packages");
+      remove(tap, "old", "themes", "moved");
+      add(tap, "extra");
+      maps(tap, { old: "live", themes: "extra" }, { moved: "homebrew/cask" });
+      tap.commit("rename and migrate");
+      remove(tap, "extra");
+      maps(tap, {});
+      tap.commit("extra: delete, prune old entries");
+
+      expect(await targets(tap, ["live", "old", "themes", "moved", "extra"])).toEqual({
+        live: null,
+        old: "live",
+        themes: "extra",
+        moved: "homebrew/cask",
+        extra: null,
+      });
+    });
+
+    it("uses the corrected target and lets a listed entry win", async () => {
+      const tap = new TapRepo();
+      add(tap, "right", "wrong", "old", "both");
+      tap.commit("add packages");
+      remove(tap, "old", "both");
+      maps(tap, { old: "wrong", both: "right" });
+      tap.commit("rename with the wrong target");
+      maps(tap, { old: "right", both: "right" });
+      tap.commit("correct the target");
+      maps(tap, {}, { both: "homebrew/cask" });
+      tap.commit("prune renames and migrate both");
+
+      expect(await targets(tap, ["right", "wrong", "old", "both"])).toEqual({
+        right: null,
+        wrong: null,
+        old: "right",
+        both: "homebrew/cask",
+      });
+    });
+
+    it("follows a chain to the newest name and stops at a cycle", async () => {
+      const tap = new TapRepo();
+      add(tap, "a", "b", "c", "x", "y");
+      tap.commit("add packages");
+      remove(tap, "a", "x");
+      maps(tap, { a: "b", x: "y" });
+      tap.commit("rename a and x");
+      remove(tap, "b", "y");
+      maps(tap, { b: "c", y: "x" });
+      tap.commit("prune a and x, rename b and y");
+      maps(tap, {});
+      tap.commit("prune the rest");
+
+      expect(await targets(tap, ["a", "b", "c", "x", "y"])).toEqual({
+        a: "c",
+        b: "c",
+        c: null,
+        x: "y",
+        y: "x",
+      });
+    });
+
+    it("ignores an entry dropped before the package's final removal", async () => {
+      const tap = new TapRepo();
+      add(tap, "helm", "reused");
+      tap.commit("add packages");
+      remove(tap, "reused");
+      maps(tap, { reused: "helm" }, { reused: "homebrew/boneyard" });
+      tap.commit("rename reused");
+      add(tap, "reused");
+      maps(tap, {});
+      tap.commit("reused: new formula under the old name");
+      expect(await targets(tap, ["helm", "reused"])).toEqual({ helm: null, reused: null });
+
+      remove(tap, "reused");
+      tap.commit("reused: delete");
+      expect(await targets(tap, ["helm", "reused"])).toEqual({ helm: null, reused: null });
+    });
+
+    it("skips a target that never existed and a version that is not valid JSON", async () => {
+      const tap = new TapRepo();
+      add(tap, "live", "old", "typo");
+      tap.commit("add packages");
+      remove(tap, "old", "typo");
+      maps(tap, { old: "live", typo: "never-existed" });
+      tap.commit("rename both");
+      tap.write("formula_renames.json", "{ conflict");
+      tap.commit("break the map");
+      maps(tap, {});
+      tap.commit("repair and prune");
+
+      expect(await targets(tap, ["live", "old", "typo"])).toEqual({
+        live: null,
+        old: "live",
+        typo: null,
+      });
+    });
+  });
 });

@@ -98,9 +98,12 @@ last captured lifecycle so the site can explain why a package disappeared.
 Absent packages are further classified as renamed or migrated from the tap-root
 `formula_renames.json`/`cask_renames.json` and `tap_migrations.json` files, read
 at HEAD (the same ref as the `ls-tree` check). Same-tap `renamed_to` outranks
-cross-tap `migrated_to` when a name appears in both. The incremental D1 crawl only
-reclassifies packages touched in the current window; reclassifying untouched rows
-takes a full crawl plus export/import reseed.
+cross-tap `migrated_to` when a name appears in both. Homebrew prunes those files, so
+a full crawl falls back to an entry's last target in their history, but only if it
+was dropped after the package's final removal; an earlier drop means the name came
+back. The incremental D1 crawl only reclassifies packages touched in the current
+window, from HEAD; reclassifying untouched rows takes a full crawl plus export/import
+reseed.
 
 ## Safety / do-not-touch rules
 

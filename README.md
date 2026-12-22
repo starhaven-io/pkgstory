@@ -81,7 +81,9 @@ A `git ls-tree` pass over the crawl's pinned Git revision reconciles which packa
 still exist in the tap. For absent packages, pkgstory consults that revision's tap-root
 `formula_renames.json`/`cask_renames.json` and `tap_migrations.json` files before
 falling back to a plain deletion — so a rename or cross-tap migration is recorded
-with its target instead of being described as removed entirely.
+with its target instead of being described as removed entirely. Homebrew prunes old
+entries from those files, so a full crawl also reads their history: an entry dropped
+after the package was last removed still counts.
 
 ### Serving it
 
