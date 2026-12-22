@@ -66,7 +66,8 @@ The commit subject supplies a fallback when the formula provides no version.
 
 Cask timelines record one representative version per commit. History model 3
 also reads single-quoted cask versions, recovering releases from older tap files
-that previous models skipped. When the DSL declares
+that previous models skipped, and follows the `if` and `case` conditions on the
+macOS release or CPU that those files used. When the DSL declares
 platform-specific versions, pkgstory selects the newest matching macOS branch
 and prefers Apple Silicon over Intel on that release. It also records Intel-only,
 older macOS and Linux-only casks. A change confined to a secondary platform

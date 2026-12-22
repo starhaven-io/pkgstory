@@ -1,7 +1,7 @@
 import {
-  matchesPlatform,
   type Platform,
   platformBlock,
+  platformCondition,
   preferredPlatforms,
   unlistedRelease,
 } from "./platform.ts";
@@ -12,12 +12,12 @@ export interface ParsedCask {
 
 const VERSION = /^version[ \t]+(?:(["'])([^"'\r\n]+)\1|:(latest)\b)/;
 const TOP_LEVEL_VERSION = /^ {2}version[ \t]+(?:(["'])([^"'\r\n]+)\1|:(latest)\b)/m;
-const CONDITIONAL =
-  /^(if|elsif)\s+(?:Hardware::CPU\.intel\?|MacOS\.(?:version|release)\s*<=\s*:([a-z_]+))\s*(?:#.*)?$/;
+const BRANCH = /^(if|elsif|when)\s/;
 interface Block {
   platforms: Platform[];
   unlisted: boolean;
   otherwise?: Platform[];
+  cases?: Platform[];
 }
 
 export function parseCask(src: string): ParsedCask {
@@ -61,19 +61,34 @@ export function parseCask(src: string): ParsedCask {
       if (otherwise) blocks[depth] = { platforms: otherwise, unlisted: parent.unlisted };
       continue;
     }
-    const conditional = CONDITIONAL.exec(statement);
-    if (conditional) {
-      const candidates = conditional[1] === "if" ? parent.platforms : otherwise;
-      if (!candidates) continue;
-      const selected: Platform[] = [];
-      const remaining: Platform[] = [];
-      for (const platform of candidates) {
-        const matches = conditional[2]
-          ? matchesPlatform(platform, conditional[2], "or_older")
-          : platform.arch === "intel";
-        (matches ? selected : remaining).push(platform);
-      }
-      blocks[depth] = { platforms: selected, otherwise: remaining, unlisted: parent.unlisted };
+    if (/^case\s+MacOS\.(?:version|release)\s*(?:#.*)?$/.test(statement)) {
+      const { platforms, unlisted } = parent;
+      blocks[depth] = { platforms, unlisted, otherwise: platforms, cases: platforms };
+      continue;
+    }
+    const branch = BRANCH.exec(statement)?.[1];
+    if (branch) {
+      // `when` may sit level with its `case` or one step inside it.
+      const candidates =
+        branch === "if" ? parent.platforms : (otherwise ?? (branch === "when" && parent.cases));
+      const source = statement
+        .slice(branch.length)
+        .replace(/\s#.*$/, "")
+        .trim();
+      const matches = platformCondition(
+        branch === "when"
+          ? source
+              .split(",")
+              .map((value) => `MacOS.version == ${value.trim()}`)
+              .join(" or ")
+          : source,
+      );
+      if (!candidates || !matches) continue;
+      blocks[depth] = {
+        platforms: candidates.filter(matches),
+        otherwise: candidates.filter((platform) => !matches(platform)),
+        unlisted: parent.unlisted,
+      };
       continue;
     }
     const condition = platformBlock(statement);

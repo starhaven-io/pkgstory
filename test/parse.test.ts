@@ -466,6 +466,73 @@ end`;
     ).toBeNull();
   });
 
+  it.each([
+    ["MacOS.version == :sierra", "else"],
+    ["MacOS.release < :high_sierra", "else"],
+    ["MacOS.version >= :mojave", "if"],
+    ["MacOS.version > :mojave", "if"],
+    ["MacOS.version <= 10.6", "else"],
+    ["MacOS.version >= '10.10'", "if"],
+    ["MacOS.version <= :snowleopard", "else"],
+    ["Hardware::CPU.is_32_bit?", "else"],
+    ["Hardware::CPU.is_64_bit?", "if"],
+    ["Hardware::CPU.type == :ppc && MacOS.version <= :leopard", "else"],
+    ["Hardware::CPU.is_32_bit? || MacOS.version < :mountain_lion", "else"],
+    ["MacOS.version == :tahoe or MacOS.version == :golden_gate # current", "if"],
+    ["MacOS.release >= :lion and MacOS.release <= :mavericks", "else"],
+  ])("resolves the historical condition %s", (condition, expected) => {
+    const src = `cask 'x' do\n  if ${condition}\n    version 'if'\n  else\n    version 'else'\n  end\nend`;
+    expect(parseCask(src).version).toBe(expected);
+  });
+
+  it("does not settle for an older branch when a chain mixes comparisons", () => {
+    // Casks/spamsieve.rb and Casks/virtualbox.rb, 2016
+    const src = `cask 'x' do
+  if MacOS.version <= :snow_leopard
+    version '2.9.6'
+  elsif MacOS.version == :lion
+    version '2.9.15'
+  elsif MacOS.version >= :mountain_lion
+    version '2.9.28'
+  end
+end`;
+    expect(parseCask(src).version).toBe("2.9.28");
+  });
+
+  it.each(["  ", "    "])("reads a case on the macOS release with %j before when", (indent) => {
+    const src = (last: string) => `cask "x" do
+  case MacOS.version
+${indent}when :snowleopard, "10.7"
+${indent}  version "1.0"
+${indent}when :mojave
+${indent}  version "2.5.6"
+${indent}${last}
+${indent}  version "2.7.0"
+  end
+end`;
+    expect(parseCask(src("when :catalina")).version).toBe("2.7.0");
+    expect(parseCask(src("when :tiger")).version).toBe("2.5.6");
+    expect(parseCask(src("else")).version).toBe("2.7.0");
+  });
+
+  it("skips a branch whose condition it does not understand", () => {
+    const guarded = (condition: string) =>
+      parseCask(`  if ${condition}\n    version "1.0"\n  else\n    version "2.0"\n  end`).version;
+    expect(guarded('MacOS.version == :sierra || Dir.exist?("/opt/x")')).toBeNull();
+    expect(guarded("Hardware::CPU.sse4?")).toBeNull();
+    expect(
+      parseCask('  case Hardware::CPU.type\n  when :sierra\n    version "1.0"\n  end').version,
+    ).toBeNull();
+  });
+
+  it("reads a long condition in linear time", () => {
+    const start = performance.now();
+    for (const filler of [" ".repeat(200_000), " || x".repeat(40_000), " #".repeat(100_000)]) {
+      expect(parseCask(`  if MacOS.version${filler}\n    version "1.0"\n  end`).version).toBeNull();
+    }
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("ranks an unlisted macOS release above the newest known release", () => {
     const older = '  on_golden_gate :or_older do\n    version "5.2.1"\n  end';
     const newer = '  on_redwood :or_newer do\n    version "6.0.0"\n  end';
