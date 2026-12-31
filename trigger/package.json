@@ -26,5 +26,8 @@
     "esbuild": false,
     "fsevents": false,
     "workerd": false
+  },
+  "overrides": {
+    "ws": "8.23.4"
   }
 }
